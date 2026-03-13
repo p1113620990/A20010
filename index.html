@@ -1,0 +1,228 @@
+ <!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro POS - Auto Line Break</title>
+    <style>
+        :root {
+            --steak: #e67e22; --snack: #f1c40f; --drink: #3498db;
+            --success: #27ae60; --line: #06c755; --dark: #2c3e50; --bg: #f4f7f6;
+        }
+
+        body { font-family: 'Tahoma', sans-serif; background: var(--bg); margin: 0; padding: 10px; }
+        .pos-container { display: grid; grid-template-columns: 1fr 400px; gap: 15px; max-width: 1300px; margin: auto; }
+
+        /* Left Side */
+        .category-card { background: white; padding: 15px; border-radius: 15px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .cat-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; border-left: 5px solid var(--dark); padding-left: 10px; font-weight: bold; }
+        .menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+        
+        .m-btn { border: 2px solid #eee; padding: 15px 5px; border-radius: 10px; cursor: pointer; background: white; font-size: 14px; transition: 0.2s; position: relative; min-height: 60px; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: bold; }
+        .m-btn:hover { border-color: var(--dark); background: #fffdfa; }
+        .m-btn .remove-menu { position: absolute; top: -5px; right: -5px; background: red; color: white; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; display: none; }
+        .m-btn:hover .remove-menu { display: block; }
+
+        /* Right Side */
+        .bill-panel { background: white; padding: 20px; border-radius: 20px; height: 95vh; position: sticky; top: 10px; display: flex; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .input-section { background: #f9f9f9; padding: 15px; border-radius: 12px; border: 1px solid #eee; }
+        
+        /* Option Buttons (Pills) */
+        .option-selector { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; padding: 10px; background: #fff; border: 1px dashed var(--dark); border-radius: 8px; }
+        .opt-btn { background: #f0f0f0; border: none; padding: 8px 16px; border-radius: 20px; cursor: pointer; font-weight: bold; color: var(--dark); font-size: 14px; }
+        .opt-btn:hover { background: var(--dark); color: white; }
+
+        .bill-display { flex-grow: 1; overflow-y: auto; margin: 15px 0; border: 1px solid #f0f0f0; border-radius: 10px; padding: 10px; background: #fafafa; }
+        .preview-area { background: #fff9e6; border: 1px dashed #e67e22; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 13px; white-space: pre-wrap; margin-bottom: 10px; max-height: 120px; overflow-y: auto; }
+        
+        input, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #ccc; box-sizing: border-box; margin-bottom: 8px; font-size: 16px; font-family: inherit; }
+        .main-btn { width: 100%; padding: 14px; border: none; border-radius: 12px; font-weight: bold; cursor: pointer; margin-bottom: 5px; font-size: 16px; }
+        
+        .btn-confirm { background: var(--dark); color: white; }
+        .btn-copy { background: var(--success); color: white; }
+        .btn-line { background: var(--line); color: white; }
+        .btn-clear { background: #eee; color: #666; font-size: 12px; }
+
+        @media (max-width: 900px) { .pos-container { grid-template-columns: 1fr; } .bill-panel { height: auto; position: static; } }
+    </style>
+</head>
+<body>
+
+<div class="pos-container">
+    <div class="menu-side">
+        <div style="background: white; padding: 15px; border-radius: 15px; margin-bottom: 15px;">
+            <input type="text" id="menuSearch" style="margin-bottom:0" placeholder="🔍 ค้นหาเมนู..." onkeyup="filterMenu()">
+        </div>
+        <div id="categories-container"></div>
+    </div>
+
+    <div class="bill-panel">
+        <div class="input-section">
+            <div style="display:flex; gap:5px; margin-bottom:8px;">
+                <input type="text" id="targetName" placeholder="เลือกเมนู..." style="flex:3; margin-bottom:0" readonly>
+                <input type="number" id="targetQty" value="1" style="flex:1; margin-bottom:0">
+            </div>
+            
+            <div id="optionArea" class="option-selector" style="display:none;"></div>
+
+            <textarea id="targetNote" rows="3" placeholder="หมายเหตุ (กดปุ่มด้านบนเพื่อเพิ่มบรรทัดใหม่)"></textarea>
+            <button class="main-btn btn-confirm" onclick="confirmToBill()">เพิ่มลงรายการ ➔</button>
+        </div>
+
+        <div id="billDisplay" class="bill-display"></div>
+        <div id="textPreview" class="preview-area"></div>
+
+        <button class="main-btn btn-copy" onclick="copyBill()">📄 คัดลอกข้อความ</button>
+        <button class="main-btn btn-line" onclick="shareToLine()">🟢 ส่งเข้า LINE</button>
+        <button class="main-btn btn-clear" onclick="clearBill()">ล้างหน้าจอ</button>
+    </div>
+</div>
+
+<script>
+    // รูปแบบ: "ชื่อเมนู|ตัวเลือก1,ตัวเลือก2"
+    let defaultMenus = { 
+        steak: ["พอคชอพ|มีเดียม,สุกมาก,ไม่พริกไทย", "เนื้อทีโบน|แรร์,มีเดียมแรร์,สุก"], 
+        snack: ["เฟรนฟาย|ชีส,ปาปีก้า,เกลือ"], 
+        drink: ["น้ำแข็ง|ถังเล็ก,ถังใหญ่", "โค้ก|ใส่น้ำแข็ง,ไม่เอาน้ำแข็ง"], 
+        other: ["สวน2|ลูกค้าประจำ"] 
+    };
+
+    let categories = JSON.parse(localStorage.getItem('myMenusV3')) || defaultMenus;
+    let currentBill = JSON.parse(localStorage.getItem('myCurrentBillV3')) || [];
+
+    function saveAll() {
+        localStorage.setItem('myMenusV3', JSON.stringify(categories));
+        localStorage.setItem('myCurrentBillV3', JSON.stringify(currentBill));
+    }
+
+    function renderMenuBoard() {
+        const container = document.getElementById('categories-container');
+        container.innerHTML = '';
+        const catNames = { steak: '🍖 หมวดสเต๊ก', snack: '🍟 ของทานเล่น', drink: '🥤 เครื่องดื่ม', other: '🏷️ อื่นๆ' };
+
+        for (let key in categories) {
+            let section = document.createElement('div');
+            section.className = `category-card`;
+            section.innerHTML = `
+                <div class="cat-header">${catNames[key]} <button onclick="addMenuPrompt('${key}')">+ เพิ่ม</button></div>
+                <div class="menu-grid">
+                    ${categories[key].map((m, idx) => {
+                        let nameOnly = m.split('|')[0];
+                        return `<button class="m-btn" onclick="selectMenu('${m.replace(/'/g, "\\'")}')">${nameOnly}<span class="remove-menu" onclick="deleteMenu(event, '${key}', ${idx})">✕</span></button>`;
+                    }).join('')}
+                </div>`;
+            container.appendChild(section);
+        }
+    }
+
+    function selectMenu(fullString) {
+        let parts = fullString.split('|');
+        let name = parts[0];
+        let options = parts[1] ? parts[1].split(',') : [];
+
+        document.getElementById('targetName').value = name;
+        document.getElementById('targetQty').value = 1;
+        document.getElementById('targetNote').value = ""; // ล้างหมายเหตุเก่า
+        
+        const optionArea = document.getElementById('optionArea');
+        if (options.length > 0) {
+            optionArea.style.display = "flex";
+            optionArea.innerHTML = options.map(opt => `<button class="opt-btn" onclick="addNoteLine('${opt}')">${opt}</button>`).join('');
+        } else {
+            optionArea.style.display = "none";
+        }
+        document.getElementById('targetQty').focus();
+    }
+
+    // ฟังก์ชันใหม่: เพิ่มหมายเหตุและขึ้นบรรทัดใหม่ทันที
+    function addNoteLine(val) {
+        let noteField = document.getElementById('targetNote');
+        let currentVal = noteField.value.trim();
+        
+        if (currentVal === "") {
+            noteField.value = val;
+        } else {
+            // ถ้ามีข้อความอยู่แล้ว ให้ขึ้นบรรทัดใหม่ก่อนเพิ่มอันใหม่
+            noteField.value = currentVal + "\n" + val;
+        }
+        // เลื่อน Scroll ไปล่างสุดของ Textarea
+        noteField.scrollTop = noteField.scrollHeight;
+    }
+
+    function confirmToBill() {
+        const name = document.getElementById('targetName').value;
+        const qty = document.getElementById('targetQty').value;
+        const note = document.getElementById('targetNote').value.trim();
+        if (!name) return;
+
+        currentBill.push({ name, qty, note });
+        
+        document.getElementById('targetName').value = "";
+        document.getElementById('targetNote').value = "";
+        document.getElementById('optionArea').style.display = "none";
+        updateUI();
+    }
+
+    function updateUI() {
+        saveAll();
+        const display = document.getElementById('billDisplay');
+        const preview = document.getElementById('textPreview');
+        
+        if (currentBill.length === 0) {
+            display.innerHTML = '<div style="text-align:center; color:#ccc; margin-top:20px;">ยังไม่มีรายการ</div>';
+            preview.innerText = 'ยังไม่มีข้อมูล...';
+            return;
+        }
+
+        display.innerHTML = currentBill.map((item, i) => `
+            <div style="background:white; border:1px solid #eee; padding:10px; margin-bottom:8px; border-radius:10px; position:relative;">
+                <strong>${item.name} ${item.qty}</strong>
+                <span style="float:right; color:red; cursor:pointer; font-weight:bold;" onclick="removeItem(${i})">✕</span>
+                ${item.note ? `<div style="font-size:13px; color:#555; margin-top:5px; line-height:1.4;">-${item.note.split('\n').join('<br>-')}</div>` : ''}
+            </div>`).join('');
+
+        // ส่วนของการทำข้อความสำหรับ Copy/Line
+        preview.innerText = currentBill.map(item => {
+            let res = `${item.name}${item.qty}`;
+            if (item.note) {
+                let formattedNote = item.note.split('\n').map(line => `-${line.trim()}`).join('\n');
+                res += `\n${formattedNote}`;
+            }
+            return res;
+        }).join('\n');
+    }
+
+    function removeItem(i) { currentBill.splice(i, 1); updateUI(); }
+    function copyBill() { 
+        const txt = document.getElementById('textPreview').innerText;
+        if(txt === 'ยังไม่มีข้อมูล...') return;
+        navigator.clipboard.writeText(txt).then(() => alert("คัดลอกลงกระดานแล้ว!"));
+    }
+    function shareToLine() {
+        const txt = document.getElementById('textPreview').innerText;
+        if(txt === 'ยังไม่มีข้อมูล...') return;
+        window.open(`https://line.me/R/share?text=${encodeURIComponent(txt)}`, '_blank');
+    }
+    function clearBill() { if(confirm("ล้างรายการทั้งหมด?")) { currentBill = []; updateUI(); } }
+    
+    function filterMenu() {
+        let input = document.getElementById('menuSearch').value.toLowerCase();
+        let btns = document.getElementsByClassName('m-btn');
+        for (let btn of btns) { btn.style.display = btn.innerText.toLowerCase().includes(input) ? "flex" : "none"; }
+    }
+
+    function addMenuPrompt(key) {
+        let n = prompt("ชื่อเมนู|ตัวเลือก1,ตัวเลือก2\n(เช่น: น้ำแข็ง|เล็ก,ใหญ่)");
+        if(n) { categories[key].push(n); saveAll(); renderMenuBoard(); }
+    }
+
+    function deleteMenu(e, key, idx) {
+        e.stopPropagation();
+        if(confirm("ลบเมนูนี้?")) { categories[key].splice(idx, 1); saveAll(); renderMenuBoard(); }
+    }
+
+    renderMenuBoard();
+    updateUI();
+</script>
+</body>
+</html>
